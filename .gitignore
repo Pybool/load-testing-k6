@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.next/
+reports/html/*.html
+reports/json/*.json
+reports/markdown/*.md
+!reports/markdown/.gitkeep
+.env
+.env.local
+
+

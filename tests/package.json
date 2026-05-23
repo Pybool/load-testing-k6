@@ -1,0 +1,34 @@
+{
+  "name": "k6-performance-tests",
+  "version": "1.0.0",
+  "description": "k6 performance tests for the perf-test app",
+  "author": "Emmanuel Eko",
+  "license": "MIT",
+  "engines": { "node": "18 || 20" },
+  "scripts": {
+    "bundle": "webpack",
+     "radio":  "npm run bundle && k6 run dist/load/radioafrique-test.js  2>&1 | node reporter.js",
+    "smoke":  "npm run bundle && k6 run dist/smoke/smoke-test.js  2>&1 | node reporter.js",
+    "load":   "npm run bundle && k6 run dist/load/load-test.js    2>&1 | node reporter.js",
+    "stress": "npm run bundle && k6 run dist/stress/stress-test.js 2>&1 | node reporter.js",
+    "spike":  "npm run bundle && k6 run dist/spike/spike-test.js  2>&1 | node reporter.js",
+    "soak":   "npm run bundle && k6 run dist/soak/soak-test.js    2>&1 | node reporter.js",
+    "all":    "npm run smoke && npm run load && npm run stress && npm run spike"
+  },
+  "devDependencies": {
+    "@babel/core": "7.23.7",
+    "@babel/plugin-proposal-class-properties": "7.13.0",
+    "@babel/plugin-proposal-object-rest-spread": "7.13.8",
+    "@babel/preset-env": "7.23.8",
+    "@babel/preset-typescript": "7.23.3",
+    "@types/k6": "~0.54.0",
+    "@types/webpack": "5.28.5",
+    "babel-loader": "9.1.3",
+    "clean-webpack-plugin": "4.0.0",
+    "copy-webpack-plugin": "^12.0.2",
+    "typescript": "5.3.3",
+    "webpack": "5.104.1",
+    "webpack-cli": "5.1.4",
+    "webpack-glob-entries": "^1.0.1"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "performance-testing-suite",
+  "version": "1.0.0",
+  "description": "Full-stack performance testing project with Next.js + Express + k6",
+  "author": "Emmanuel Eko",
+  "license": "MIT",
+  "scripts": {
+    "dev:frontend": "cd frontend && npm run dev",
+    "dev:backend": "cd backend && npm run dev",
+    "bundle": "cd tests && npm run bundle",
+    "test:smoke": "cd tests && npm run smoke",
+    "test:load": "cd tests && npm run load",
+    "test:stress": "cd tests && npm run stress",
+    "test:spike": "cd tests && npm run spike",
+    "test:soak": "cd tests && npm run soak",
+    "test:all": "cd tests && npm run all",
+    "test:radio": "cd tests && npm run radio"
+  },
+  "workspaces": ["frontend", "backend", "tests"]
+}
