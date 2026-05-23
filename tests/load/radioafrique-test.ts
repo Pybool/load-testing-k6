@@ -99,6 +99,8 @@ export default function (data: any) {
     `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}` +
     `_t=${Date.now()}&_vu=${__VU}`;
 
+  console.log("finalUrl ", finalUrl)
+
   const streamRes = http.get(finalUrl, {
     headers: BROWSER_HEADERS,
     timeout: `${LISTEN_SECONDS + 5}s`,
