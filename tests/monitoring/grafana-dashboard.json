@@ -1,0 +1,112 @@
+{
+  "__comment": "RadioAfrique Stream Load Dashboard — import via Grafana UI > Dashboards > Import",
+  "title": "RadioAfrique Stream Load",
+  "uid": "radioafrique-stream",
+  "schemaVersion": 36,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Concurrent Listeners (Icecast truth)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "icecast_listeners",
+          "legendFormat": "{{mount}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "NGINX Active Connections",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "nginx_connections_active",
+          "legendFormat": "Active"
+        },
+        {
+          "expr": "nginx_connections_reading + nginx_connections_writing",
+          "legendFormat": "Reading+Writing"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Stream Bandwidth (Mbps)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "rate(stream_bytes_total[1m]) * 8 / 1e6",
+          "legendFormat": "Mbps out"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Listener Drop Rate",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "rate(stream_errors_total[1m])",
+          "legendFormat": "Errors/s"
+        },
+        {
+          "expr": "rate(icecast_listener_disconnects_total[1m])",
+          "legendFormat": "Disconnects/s"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "TCP Established Sockets",
+      "type": "stat",
+      "gridPos": { "x": 0, "y": 16, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "node_sockstat_TCP_inuse",
+          "legendFormat": "TCP inuse"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Token API Latency p95 (k6)",
+      "type": "stat",
+      "gridPos": { "x": 6, "y": 16, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, rate(k6_http_req_duration_bucket{name='token_fetch'}[5m]))",
+          "legendFormat": "p95 token ms"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Reconnect Rate (storm test)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 16, "w": 12, "h": 4 },
+      "targets": [
+        {
+          "expr": "rate(stream_reconnects_total[1m])",
+          "legendFormat": "Reconnects/s"
+        }
+      ]
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "mount",
+        "type": "query",
+        "query": "label_values(icecast_listeners, mount)",
+        "refresh": 1
+      }
+    ]
+  }
+}

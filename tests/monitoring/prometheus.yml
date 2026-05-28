@@ -1,0 +1,53 @@
+# monitoring/prometheus.yml
+# -------------------------
+# Prometheus scrape config for RadioAfrique streaming infrastructure.
+#
+# Targets:
+#   - Icecast  → /status-json.xsl  (parse with icecast_exporter or custom job)
+#   - NGINX    → /nginx-status     (stub_status module)
+#   - Node.js  → metrics endpoint from worker (optional — add if you expose one)
+#
+# Usage:
+#   prometheus --config.file=monitoring/prometheus.yml
+
+global:
+  scrape_interval:     10s
+  evaluation_interval: 10s
+
+scrape_configs:
+
+  # ── Icecast listener counts ──────────────────────────────────────────────────
+  # Requires icecast-exporter sidecar OR custom parser
+  # https://github.com/markuslindenberg/icecast_exporter
+  - job_name: "icecast"
+    static_configs:
+      - targets: ["localhost:9146"]   # icecast_exporter default port
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+
+  # ── NGINX stub_status ─────────────────────────────────────────────────────────
+  # Enable in nginx.conf:
+  #   location /nginx-status { stub_status; allow 127.0.0.1; deny all; }
+  - job_name: "nginx"
+    static_configs:
+      - targets: ["localhost:9113"]   # nginx-prometheus-exporter default port
+    metrics_path: /metrics
+
+  # ── Stream server (if you add a /metrics endpoint to your API) ───────────────
+  - job_name: "radioafrique_api"
+    static_configs:
+      - targets: ["api.radioafrique.com:9090"]
+    metrics_path: /metrics
+    scheme: https
+
+  # ── OS-level metrics via node_exporter ───────────────────────────────────────
+  # Tracks: bandwidth, TCP sockets, CPU, memory
+  # Install: https://github.com/prometheus/node_exporter
+  - job_name: "node"
+    static_configs:
+      - targets: ["localhost:9100"]
+
+  # ── Alerting rules file ───────────────────────────────────────────────────────
+rule_files:
+  - "alerts.yml"

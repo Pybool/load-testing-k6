@@ -1,147 +1,166 @@
-import http from "k6/http";
-import { check, sleep } from "k6";
-import { Counter, Rate, Trend } from "k6/metrics";
+/**
+ * RADIOAFRIQUE — k6 API STRESS TEST
+ * ----------------------------------
+ * Purpose : Load-test the TOKEN + API layer ONLY.
+ *           k6 HTTP closes connections after headers are read — it cannot hold
+ *           a streaming socket open like a real audio client.  That job belongs
+ *           to listeners/worker.js (Node.js swarm).
+ *
+ * What we test here:
+ *   1. Token endpoint latency & correctness
+ *   2. /health under concurrent API traffic
+ *   3. Auth correctness (token shape)
+ *
+ * Run:  npm run radio
+ */
 
-// ── Metrics ──────────────────────────────────────────────────────────────────
-const streamErrors  = new Counter("stream_errors");
-const streamSuccess = new Rate("stream_success_rate");
-const streamHoldMs  = new Trend("stream_hold_ms", true);
-const bytesReceived = new Counter("stream_bytes_received");
+import http from "k6/http"
+import { check, sleep } from "k6"
+import { Rate, Trend, Counter } from "k6/metrics"
+import { Options } from "k6/options"
 
-// ── Config ───────────────────────────────────────────────────────────────────
-const API_BASE    = "http://51.21.198.90:8000";
-const STREAM_BASE = "http://51.21.198.90:7000";
-const CHANNEL     = "gbedu";
+// ── Custom metrics ─────────────────────────────────────────────────────────────
+const tokenFetchTime   = new Trend("token_fetch_ms",   true)
+const tokenErrors      = new Rate("token_error_rate")
+const healthErrors     = new Rate("health_error_rate")
+const tokensIssued     = new Counter("tokens_issued")
 
-const LISTEN_SECONDS = 20;
-const ERR_TIMEOUT    = 1050;
+// ── Config ─────────────────────────────────────────────────────────────────────
+const API_URL    = __ENV.API_URL    || "https://api.radioafrique.com"
+const STREAM_URL = __ENV.STREAM_URL || "https://streams.radioafrique.com"
 
-// ── Load stages ──────────────────────────────────────────────────────────────
-export const options = {
+// Channel distribution — mirrors real-world traffic split
+const CHANNELS = [
+  { mount: "/live",             weight: 0.35 },
+  { mount: "/gbedu",            weight: 0.20 },
+  { mount: "/melody",           weight: 0.15 },
+  { mount: "/melody-free-ng",   weight: 0.15 },
+  { mount: "/gbedu-free-ng",    weight: 0.10 },
+  { mount: "/melody-free-intl", weight: 0.05 },
+]
+
+function pickChannel(): string {
+  const rand = Math.random()
+  let cumulative = 0
+  for (const ch of CHANNELS) {
+    cumulative += ch.weight
+    if (rand <= cumulative) return ch.mount
+  }
+  return "/live"
+}
+
+// ── Stage profile ──────────────────────────────────────────────────────────────
+export const options: Options = {
   stages: [
-    { duration: "30s", target: 10 },
-    { duration: "1m",  target: 50 },
-    { duration: "1m",  target: 100 },
-
-    { duration: "2m",  target: 250 },
-    { duration: "2m",  target: 500 },
-
-    { duration: "3m",  target: 750 },
-    { duration: "3m",  target: 1000 },
-
-    { duration: "3m",  target: 1500 },
-    { duration: "3m",  target: 2000 },
-
-    { duration: "4m",  target: 3000 },
-    { duration: "4m",  target: 4000 },
-
-    { duration: "5m",  target: 5000 },
-
-    { duration: "10m", target: 5000 },
-
-    { duration: "2m",  target: 0 },
+    { duration: "2m",  target: 100  },  // warm up
+    { duration: "5m",  target: 500  },  // ramp to 500 concurrent API callers
+    { duration: "10m", target: 1000 },  // sustain at 1k
+    { duration: "5m",  target: 2000 },  // push hard — token endpoint saturation
+    { duration: "5m",  target: 2000 },  // hold at peak
+    { duration: "3m",  target: 0    },  // ramp down / cooldown
   ],
-};
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-function buildStreamUrl(rawUrl: string): string {
-  try {
-    const u = new URL(rawUrl);
-    return `${STREAM_BASE}${u.pathname}${u.search}`;
-  } catch {
-    return rawUrl
-      .replace(/https?:\/\/localhost(:\d+)?/, STREAM_BASE)
-      .replace(/https?:\/\/127\.0\.0\.1(:\d+)?/, STREAM_BASE);
-  }
+  thresholds: {
+    "token_fetch_ms":     ["p(95)<500"],    // token must be < 500ms for 95% of VUs
+    "token_error_rate":   ["rate<0.005"],   // < 0.5% token failures
+    "health_error_rate":  ["rate<0.005"],   // < 0.5% health failures
+    "http_req_failed":    ["rate<0.01"],
+  },
+
+  // Reuse TCP connections — mirrors real client behaviour
+  noConnectionReuse: false,
+
+  // Do NOT buffer response bodies — we only care about status + headers
+  discardResponseBodies: true,
 }
 
-const BROWSER_HEADERS = {
-  "User-Agent":
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-  Accept: "*/*",
-  "Accept-Language": "en-US,en;q=0.9",
-  Connection: "keep-alive",
-  "Icy-MetaData": "1",
-  Origin: "http://51.21.198.90",
-  Referer: "http://51.21.198.90/",
-};
-
-// ── setup() — RUNS ONCE ──────────────────────────────────────────────────────
-export function setup() {
-
-  const tokenRes = http.get(
-    `${API_BASE}/api/v1/stream/token?channel=${CHANNEL}`,
-    {
-      headers: { Accept: "application/json" },
-      timeout: "15s",
-    }
-  );
-
-  check(tokenRes, {
-    "setup token 200": (r) => r.status === 200,
-  });
-
-  const body = JSON.parse(tokenRes.body as string);
-
-  return {
-    lid: body.lid,
-    streamUrl: buildStreamUrl(body.streamUrl),
-  };
+// ── Pre-flight health check ────────────────────────────────────────────────────
+export function setup(): void {
+  const health = http.get(`${API_URL}/health`, { timeout: "10s" })
+  if (health.status !== 200) {
+    throw new Error(`API unhealthy before test: HTTP ${health.status}`)
+  }
+  console.log("✅ Pre-flight health check passed")
 }
 
-// ── Main VU logic ────────────────────────────────────────────────────────────
-export default function (data: any) {
+// ── VU loop ────────────────────────────────────────────────────────────────────
+export default function (): void {
+  const mount = pickChannel()
+  const vuId  = __VU
 
-  const streamUrl = data.streamUrl;
-  const lid       = data.lid;
-
-  const finalUrl =
-    `${streamUrl}${streamUrl.includes("?") ? "&" : "?"}` +
-    `_t=${Date.now()}&_vu=${__VU}`;
-
-  console.log("finalUrl ", finalUrl)
-
-  const streamRes = http.get(finalUrl, {
-    headers: BROWSER_HEADERS,
-    timeout: `${LISTEN_SECONDS + 5}s`,
-    tags: { name: "stream" },
-    responseType: "binary",
-  });
-
-  const elapsed        = streamRes.timings.duration;
-  const isTimeout      = streamRes.error_code === ERR_TIMEOUT;
-  const got200         = streamRes.status === 200;
-  const heldLongEnough =
-    elapsed >= (LISTEN_SECONDS * 1000 * 0.5);
-
-  const streamOk =
-    got200 || (isTimeout && heldLongEnough);
-
-  streamHoldMs.add(elapsed);
-  streamSuccess.add(streamOk);
-
-  if (streamOk) {
-
-    const bytes = streamRes.body
-      ? (streamRes.body as ArrayBuffer).byteLength
-      : 0;
-
-    bytesReceived.add(bytes);
-
-    console.log(
-      `[VU ${__VU}] ✓ stream held ${(elapsed / 1000).toFixed(1)}s`
-    );
-
-  } else {
-
-    streamErrors.add(1);
-
-    console.error(
-      `[VU ${__VU}] ✗ stream failed ` +
-      `status=${streamRes.status} ` +
-      `elapsed=${elapsed.toFixed(0)}ms`
-    );
+  // ── 1. Health ping (background — 1 in 10 VUs) ─────────────────────────────
+  if (__VU % 10 === 0) {
+    const h = http.get(`${API_URL}/health`, {
+      timeout: "5s",
+      tags: { name: "health_check" },
+    })
+    const ok = check(h, { "health: 200": (r) => r.status === 200 })
+    healthErrors.add(ok ? 0 : 1)
   }
 
-  sleep(2);
+  // ── 2. Token fetch — the MAIN load target ─────────────────────────────────
+  const t0 = Date.now()
+  const tokenRes = http.get(`${API_URL}/api/v1/streams/token`, {
+    headers: {
+      "Accept":     "application/json",
+      "User-Agent": `RadioAfrique-LoadTest/2.0 VU-${vuId} ${mount}`,
+    },
+    timeout: "10s",
+    tags: { name: "token_fetch", mount },
+  })
+  tokenFetchTime.add(Date.now() - t0)
+
+  const tokenOk = check(tokenRes, {
+    "token: status 200":  (r) => r.status === 200,
+    "token: has lid/url": (r) => {
+      try {
+        const body = r.json() as Record<string, unknown>
+        return !!(body.lid || body.url || body.token)
+      } catch { return false }
+    },
+  })
+
+  if (!tokenOk) {
+    tokenErrors.add(1)
+    sleep(2)
+    return
+  }
+
+  tokenErrors.add(0)
+  tokensIssued.add(1)
+
+  // ── 3. Think time — random gap between token calls ─────────────────────────
+  //    This prevents perfectly-synchronised waves and simulates client behaviour.
+  sleep(Math.random() * 5 + 2)   // 2–7 s between calls
+}
+
+// ── Summary ────────────────────────────────────────────────────────────────────
+export function handleSummary(data: any): Record<string, string> {
+  const tok   = data.metrics.token_fetch_ms?.values
+  const tErr  = data.metrics.token_error_rate?.values
+  const hErr  = data.metrics.health_error_rate?.values
+  const cnt   = data.metrics.tokens_issued?.values
+
+  const lines = [
+    "",
+    "╔══════════════════════════════════════════════════════════════╗",
+    "║  RadioAfrique — API / Token Load Test Summary                ║",
+    "╠══════════════════════════════════════════════════════════════╣",
+    `║  Tokens issued       : ${String(cnt?.count ?? 0).padEnd(36)}║`,
+    "╠══════════════════════════════════════════════════════════════╣",
+    `║  Token fetch p50     : ${String(((tok?.med   ?? 0).toFixed(0)) + "ms").padEnd(36)}║`,
+    `║  Token fetch p95     : ${String(((tok?.["p(95)"] ?? 0).toFixed(0)) + "ms").padEnd(36)}║`,
+    `║  Token fetch p99     : ${String(((tok?.["p(99)"] ?? 0).toFixed(0)) + "ms").padEnd(36)}║`,
+    "╠══════════════════════════════════════════════════════════════╣",
+    `║  Token error rate    : ${String(((tErr?.rate ?? 0) * 100).toFixed(2) + "%").padEnd(36)}║`,
+    `║  Health error rate   : ${String(((hErr?.rate ?? 0) * 100).toFixed(2) + "%").padEnd(36)}║`,
+    "╠══════════════════════════════════════════════════════════════╣",
+    "║  NOTE: Real listener load → run listeners/worker.js swarm   ║",
+    "║  See: npm run stream:ng / stream:all                        ║",
+    "╚══════════════════════════════════════════════════════════════╝",
+    "",
+  ]
+
+  console.log(lines.join("\n"))
+  return { "stdout": lines.join("\n") }
 }

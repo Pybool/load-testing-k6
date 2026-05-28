@@ -1,19 +1,37 @@
 {
-  "name": "k6-performance-tests",
-  "version": "1.0.0",
-  "description": "k6 performance tests for the perf-test app",
+  "name": "radioafrique-load-lab",
+  "version": "2.0.0",
+  "description": "Production-grade load test suite for RadioAfrique streaming infrastructure",
   "author": "Emmanuel Eko",
   "license": "MIT",
-  "engines": { "node": "18 || 20" },
+  "engines": { "node": "18 || 20 || 22" },
   "scripts": {
-    "bundle": "webpack",
-     "radio":  "npm run bundle && k6 run dist/load/radioafrique-test.js  2>&1 | node reporter.js",
-    "smoke":  "npm run bundle && k6 run dist/smoke/smoke-test.js  2>&1 | node reporter.js",
-    "load":   "npm run bundle && k6 run dist/load/load-test.js    2>&1 | node reporter.js",
-    "stress": "npm run bundle && k6 run dist/stress/stress-test.js 2>&1 | node reporter.js",
-    "spike":  "npm run bundle && k6 run dist/spike/spike-test.js  2>&1 | node reporter.js",
-    "soak":   "npm run bundle && k6 run dist/soak/soak-test.js    2>&1 | node reporter.js",
-    "all":    "npm run smoke && npm run load && npm run stress && npm run spike"
+    "bundle":       "webpack",
+
+    "── k6 API tests (token / auth / API layer) ──────────────": "",
+    "radio":        "npm run bundle && node k6-runner.js dist/load/radioafrique-test.js  2>&1 | node reporter.js",
+    "smoke":        "npm run bundle && node k6-runner.js dist/smoke/smoke-test.js         2>&1 | node reporter.js",
+    "load":         "npm run bundle && node k6-runner.js dist/load/load-test.js           2>&1 | node reporter.js",
+    "stress":       "npm run bundle && node k6-runner.js dist/stress/stress-test.js       2>&1 | node reporter.js",
+    "spike":        "npm run bundle && node k6-runner.js dist/spike/spike-test.js         2>&1 | node reporter.js",
+    "soak":         "npm run bundle && node k6-runner.js dist/soak/soak-test.js           2>&1 | node reporter.js",
+
+    "── Real streaming tests (Node.js swarm) ────────────────": "",
+    "stream":       "bash stream-run.sh",
+    "stream:storm": "STORM=1 bash stream-run.sh",
+    "stream:geo":   "bash geo-run.sh",
+    "stream:ng":    "WORKER_ID=ng   CONCURRENCY=1500 STREAM_URL=https://streams.radioafrique.com/live node listeners/worker.js",
+    "stream:ke":    "WORKER_ID=ke   CONCURRENCY=800  STREAM_URL=https://streams.radioafrique.com/live node listeners/worker.js",
+    "stream:gh":    "WORKER_ID=gh   CONCURRENCY=600  STREAM_URL=https://streams.radioafrique.com/live node listeners/worker.js",
+    "stream:za":    "WORKER_ID=za   CONCURRENCY=1100 STREAM_URL=https://streams.radioafrique.com/live node listeners/worker.js",
+    "stream:dev":   "SCALE=0.05 bash geo-run.sh",
+
+    "── Verification ────────────────────────────────────────": "",
+    "verify":       "bash verify.sh",
+    "verify:watch": "watch -n 10 bash verify.sh",
+
+    "── Combined ────────────────────────────────────────────": "",
+    "all":          "npm run smoke && npm run load && npm run stress && npm run spike"
   },
   "devDependencies": {
     "@babel/core": "7.23.7",

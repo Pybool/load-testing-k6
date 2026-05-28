@@ -1,0 +1,41 @@
+# monitoring/alerts.yml — RadioAfrique Stream Alerts
+
+groups:
+  - name: streaming
+    rules:
+
+      # Listener count drops sharply
+      - alert: ListenerCountDrop
+        expr: icecast_listeners < icecast_listeners offset 5m * 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Listener count dropped >20% in 5 minutes"
+
+      # NGINX active connections falls below expected baseline
+      - alert: NginxConnectionsDrop
+        expr: nginx_connections_active < 50
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NGINX active connections critically low — stream may be down"
+
+      # High stream error rate
+      - alert: StreamErrorRateHigh
+        expr: rate(stream_errors_total[5m]) > 0.05
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Stream error rate >5% over 5 minutes"
+
+      # Bandwidth collapses (stream_bytes_total stops growing)
+      - alert: StreamBandwidthStalled
+        expr: rate(stream_bytes_total[2m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Stream byte rate is zero — output has stopped"
